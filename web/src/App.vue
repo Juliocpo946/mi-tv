@@ -22,6 +22,12 @@ async function play(c) {
   if (await post(`/api/play/${c.id}`)) current.value = c
 }
 
+async function step(direction) {
+  const res = await fetch(`/api/${direction}`, { method: 'POST' })
+  if (res.ok) current.value = await res.json()
+  error.value = res.ok ? '' : 'No se pudo cambiar de canal'
+}
+
 onMounted(async () => {
   const res = await fetch('/api/channels')
   if (res.ok) channels.value = await res.json()
@@ -33,6 +39,8 @@ onMounted(async () => {
   <main>
     <header>
       <p>{{ current ? 'Viendo: ' + current.name : 'Elige un canal' }}</p>
+      <button @click="step('prev')">◀ Anterior</button>
+<button @click="step('next')">Siguiente ▶</button>
       <button @click="post('/api/pause')">Pausa / Reanudar</button>
       <input v-model="search" placeholder="Buscar canal" />
       <p v-if="error">{{ error }}</p>
