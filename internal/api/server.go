@@ -15,10 +15,12 @@ type Server struct {
 	db      *store.Store
 	mu      sync.Mutex // protege current
 	current int
+	deadMu  sync.RWMutex // protege dead
+	dead    map[string]bool
 }
 
 func New(list []channels.Channel, db *store.Store) *Server {
-	return &Server{list: list, db: db, current: -1}
+	return &Server{list: list, db: db, current: -1, dead: db.Dead()}
 }
 
 func (s *Server) Routes() http.Handler {

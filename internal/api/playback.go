@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"mi-tv/internal/channels"
 	"mi-tv/internal/player"
@@ -59,8 +60,27 @@ func (s *Server) Restore() {
 	}
 }
 
+// Watch restaura el último canal cada vez que mpv se abre.
+func (s *Server) Watch() {
+	connected := false
+	for {
+		running := player.Running()
+		if running && !connected {
+			s.Restore()
+		}
+		connected = running
+		time.Sleep(2 * time.Second)
+	}
+}
+
 func (s *Server) channels(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, s.list)
+	result := []channels.Channel{}
+	for _, c := range s.list {
+		if !s.isDead(c.ID) {
+			result = append(result, c)
+		}
+	}
+	writeJSON(w, result)
 }
 
 func (s *Server) getCurrent(w http.ResponseWriter, r *http.Request) {
@@ -88,9 +108,16 @@ func (s *Server) step(delta int) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		i := 0
-		if s.current >= 0 {
-			i = (s.current + delta + len(s.list)) % len(s.list)
+		n := len(s.list)
+		i := s.current
+		if i < 0 {
+			i = -delta
+		}
+		for range n {
+			i = (i + delta + n) % n
+			if !s.isDead(s.list[i].ID) {
+				break
+			}
 		}
 		s.respond(w, i)
 	}

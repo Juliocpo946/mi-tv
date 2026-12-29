@@ -20,3 +20,12 @@ func Load(url, title string) error {
 }
 
 func TogglePause() error { return command("cycle", "pause") }
+
+func Running() bool {
+	c, err := dial()
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
+}

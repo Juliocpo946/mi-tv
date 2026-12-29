@@ -6,14 +6,18 @@ export function useTV() {
   const current = ref(null)
   const search = ref('')
   const error = ref('')
+  const category = ref('')
 
+  const categories = computed(() => [...new Set(channels.value.map(c => c.category))])
   const isFav = c => favorites.value.includes(c.id)
 
   const visible = computed(() => {
     const text = search.value.toLowerCase()
     return channels.value
+      .filter(c => !category.value || c.category === category.value)
       .filter(c => c.name.toLowerCase().includes(text))
       .sort((a, b) => isFav(b) - isFav(a))
+      .slice(0, 100)
   })
 
   async function request(url, method = 'GET') {
@@ -30,7 +34,11 @@ export function useTV() {
 
   async function play(c) {
     const res = await request(`/api/play/${c.id}`, 'POST')
-    if (res) current.value = await res.json()
+    if (res) {
+      current.value = await res.json()
+    } else if (error.value.includes('canal no disponible')) {
+      channels.value = channels.value.filter(x => x.id !== c.id)
+    }
   }
 
   async function step(direction) {
@@ -58,5 +66,8 @@ export function useTV() {
     await load('/api/current', current)
   })
 
-  return { current, search, error, visible, isFav, play, step, pause, toggle }
+  return {
+    current, search, error, category, categories,
+    visible, isFav, play, step, pause, toggle,
+  }
 }

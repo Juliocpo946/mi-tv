@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -21,37 +20,8 @@ func Alive(u string) bool {
 	return res.StatusCode == http.StatusOK
 }
 
-// OnlyAlive descarta los enlaces caídos o congelados.
-func OnlyAlive(list []Channel) []Channel {
-	var wg sync.WaitGroup
-	limit := make(chan struct{}, 40) // revisiones simultáneas
-
-	for i := range list {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			limit <- struct{}{}
-			defer func() { <-limit }()
-
-			urls := []string{}
-			for _, u := range list[i].URLs {
-				if Alive(u) && !frozen(u) {
-					urls = append(urls, u)
-				}
-			}
-			list[i].URLs = urls
-		}()
-	}
-	wg.Wait()
-
-	result := []Channel{}
-	for _, c := range list {
-		if len(c.URLs) > 0 {
-			result = append(result, c)
-		}
-	}
-	return result
-}
+// Works indica si el enlace responde y la transmisión avanza.
+func Works(u string) bool { return Alive(u) && !frozen(u) }
 
 func readPlaylist(u string) (string, *url.URL) {
 	res, err := checker.Get(u)
