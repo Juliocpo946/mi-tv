@@ -4,7 +4,7 @@ defineEmits(['step', 'pause'])
 </script>
 
 <template>
-  <p>{{ current ? 'Viendo: ' + current.name : 'Elige un canal' }}</p>
+  <p>{{ current ? 'Viendo: ' + (current.number || '—') + ' · ' + current.name : 'Elige un canal' }}</p>
   <button @click="$emit('step', 'prev')">◀ Anterior</button>
   <button @click="$emit('pause')">Pausa / Reanudar</button>
   <button @click="$emit('step', 'next')">Siguiente ▶</button>

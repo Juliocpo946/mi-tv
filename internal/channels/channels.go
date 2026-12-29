@@ -10,19 +10,25 @@ import (
 )
 
 type Channel struct {
-	ID     string   `json:"id"`
-	Name   string   `json:"name"`
-	Source string   `json:"source"`
-	URLs   []string `json:"-"`
+	ID         string   `json:"id"`
+	Number     int      `json:"number"`
+	Name       string   `json:"name"`
+	Source     string   `json:"source"`
+	Logo       string   `json:"logo"`
+	Categories []string `json:"categories"`
+	Quality    string   `json:"quality"`
+	URLs       []string `json:"-"`
+	Active     bool     `json:"-"`
 }
 
 var (
-	tvgID    = regexp.MustCompile(`tvg-id="([^"]*)"`)
-	extinf   = regexp.MustCompile(`^#EXTINF:-?\d+(?:\s+[\w-]+="[^"]*")*\s*,(.*)$`)
-	tags     = regexp.MustCompile(`\s*(\(\d+p\)|\[[^\]]*\])`)
-	quality  = regexp.MustCompile(`@(SD|HD|FHD)$`)
-	nonAlnum = regexp.MustCompile(`[^a-z0-9]+`)
-	accents  = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n")
+	attrs      = regexp.MustCompile(`([\w-]+)="([^"]*)"`)
+	extinf     = regexp.MustCompile(`^#EXTINF:-?\d+(?:\s+[\w-]+="[^"]*")*\s*,(.*)$`)
+	tags       = regexp.MustCompile(`\s*(\(\d+p\)|\[[^\]]*\])`)
+	resolution = regexp.MustCompile(`\((\d+p)\)`)
+	quality    = regexp.MustCompile(`@(SD|HD|FHD)$`)
+	nonAlnum   = regexp.MustCompile(`[^a-z0-9]+`)
+	accents    = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n")
 )
 
 // Nombres en minúsculas que quieras ocultar.
@@ -46,6 +52,32 @@ func slug(s string) string {
 	return strings.Trim(nonAlnum.ReplaceAllString(s, "-"), "-")
 }
 
+// parse lee los datos de una línea #EXTINF.
+func parse(line, raw string) Channel {
+	a := map[string]string{}
+	for _, m := range attrs.FindAllStringSubmatch(line, -1) {
+		a[m[1]] = m[2]
+	}
+	c := Channel{
+		Name:       strings.TrimSpace(tags.ReplaceAllString(raw, "")),
+		ID:         slug(quality.ReplaceAllString(a["tvg-id"], "")),
+		Logo:       a["tvg-logo"],
+		Categories: []string{},
+	}
+	if c.ID == "" {
+		c.ID = slug(c.Name)
+	}
+	for _, g := range strings.Split(a["group-title"], ";") {
+		if g != "" && g != "Undefined" {
+			c.Categories = append(c.Categories, g)
+		}
+	}
+	if m := resolution.FindStringSubmatch(raw); m != nil {
+		c.Quality = m[1]
+	}
+	return c
+}
+
 func Load(listURL string) ([]Channel, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	res, err := client.Get(listURL)
@@ -59,35 +91,27 @@ func Load(listURL string) ([]Channel, error) {
 
 	list := []Channel{}
 	index := map[string]int{}
-	name, id := "", ""
+	var current Channel
 	sc := bufio.NewScanner(res.Body)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if m := extinf.FindStringSubmatch(line); m != nil {
-			name, id = "", ""
-			if isBlocked(m[1]) {
-				continue
+			current = Channel{}
+			if !isBlocked(m[1]) {
+				current = parse(line, m[1])
 			}
-			name = strings.TrimSpace(tags.ReplaceAllString(m[1], ""))
-			if t := tvgID.FindStringSubmatch(line); t != nil {
-				id = slug(quality.ReplaceAllString(t[1], ""))
-			}
-			if id == "" {
-				id = slug(name)
-			}
-		} else if name != "" && strings.HasPrefix(line, "http") {
+		} else if current.Name != "" && strings.HasPrefix(line, "http") {
 			// Los enlaces de YouTube no abren con ytdl=no.
-			if strings.Contains(line, "youtube.com") || strings.Contains(line, "youtu.be") {
-				name = ""
-				continue
+			if !strings.Contains(line, "youtube.com") && !strings.Contains(line, "youtu.be") {
+				if i, ok := index[current.ID]; ok {
+					list[i].URLs = append(list[i].URLs, line)
+				} else {
+					current.URLs = []string{line}
+					index[current.ID] = len(list)
+					list = append(list, current)
+				}
 			}
-			if i, ok := index[id]; ok {
-				list[i].URLs = append(list[i].URLs, line)
-			} else {
-				index[id] = len(list)
-				list = append(list, Channel{ID: id, Name: name, URLs: []string{line}})
-			}
-			name = ""
+			current = Channel{}
 		}
 	}
 	return list, sc.Err()

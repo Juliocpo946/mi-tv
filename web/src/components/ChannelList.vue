@@ -6,8 +6,8 @@ defineEmits(['play', 'toggle'])
 <template>
   <div v-for="c in channels" :key="c.id" class="row">
     <button class="channel" @click="$emit('play', c)">
-      {{ c.name }}
-      <small>{{ c.source }}</small>
+      {{ c.number || '—' }} · {{ c.name }}
+      <small>{{ c.categories[0] || 'Sin categoría' }}</small>
     </button>
     <button :aria-label="isFav(c) ? 'Quitar favorito' : 'Marcar favorito'" @click="$emit('toggle', c)">
       {{ isFav(c) ? '★' : '☆' }}

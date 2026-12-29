@@ -13,18 +13,16 @@ const listURL = "https://iptv-org.github.io/iptv/countries/mx.m3u"
 
 var sources = []channels.Source{{Name: "México", URL: listURL}}
 
-func main() {
-	list := channels.LoadAll(sources)
-	if len(list) == 0 {
-		log.Fatal("la lista está vacía")
-	}
 
+func main() {
 	db, err := store.Open("mi-tv.db")
 	if err != nil {
 		log.Fatal(err)
 	}
-
-	server := api.New(list, db)
+	
+	sources = append(sources, channels.Source{Name: "Pluto TV", URL: "https://raw.githubusercontent.com/BuddyChewChew/app-m3u-generator/main/playlists/plutotv_mx.m3u"})
+	
+	server := api.New(sources, db)
 	go server.Watch()
 	go server.Scan()
 

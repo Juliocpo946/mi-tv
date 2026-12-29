@@ -3,6 +3,7 @@ package api
 
 import (
 	"encoding/json"
+	"log"
 	"net/http"
 	"sync"
 
@@ -11,21 +12,23 @@ import (
 )
 
 type Server struct {
-	list    []channels.Channel
+	sources []channels.Source
 	db      *store.Store
 	mu      sync.Mutex // protege current
-	current int
-	deadMu  sync.RWMutex // protege dead
-	dead    map[string]bool
+	current string     // id del canal actual
 }
 
-func New(list []channels.Channel, db *store.Store) *Server {
-	return &Server{list: list, db: db, current: -1, dead: db.Dead()}
+func New(sources []channels.Source, db *store.Store) *Server {
+	if err := db.EnsureGuide(); err != nil {
+		log.Fatal(err)
+	}
+	return &Server{sources: sources, db: db}
 }
 
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/channels", s.channels)
+	mux.HandleFunc("GET /api/guide/{id}", s.programs)
 	mux.HandleFunc("GET /api/current", s.getCurrent)
 	mux.HandleFunc("POST /api/play/{id}", s.playByID)
 	mux.HandleFunc("POST /api/next", s.step(1))
