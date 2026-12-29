@@ -1,0 +1,15 @@
+# Base de datos local
+*.db
+*.db-shm
+*.db-wal
+
+# Dependencias y compilados
+node_modules/
+dist/
+*.exe
+/mi-tv
+
+# Entorno, registros y archivos temporales
+.env
+*.log
+*.zip
