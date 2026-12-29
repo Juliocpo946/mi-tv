@@ -33,6 +33,26 @@ onMounted(async () => {
   if (res.ok) channels.value = await res.json()
   else error.value = 'No se pudo cargar la lista'
 })
+
+const favorites = ref([])
+const isFav = c => favorites.value.includes(c.id)
+const sorted = computed(() =>
+  [...filtered.value].sort((a, b) => isFav(b) - isFav(a))
+)
+
+async function toggle(c) {
+  const method = isFav(c) ? 'DELETE' : 'PUT'
+  const res = await fetch(`/api/favorites/${c.id}`, { method })
+  if (!res.ok) return
+  favorites.value = isFav(c)
+    ? favorites.value.filter(id => id !== c.id)
+    : [...favorites.value, c.id]
+}
+
+onMounted(async () => {
+  const res = await fetch('/api/favorites')
+  if (res.ok) favorites.value = await res.json()
+})
 </script>
 
 <template>
@@ -46,9 +66,10 @@ onMounted(async () => {
       <p v-if="error">{{ error }}</p>
     </header>
 
-    <button v-for="c in filtered" :key="c.id" class="channel" @click="play(c)">
-      {{ c.name }}
-    </button>
+    <div v-for="c in sorted" :key="c.id" class="row">
+      <button class="channel" @click="play(c)">{{ c.name }}</button>
+      <button @click="toggle(c)">{{ isFav(c) ? '★' : '☆' }}</button>
+    </div>
   </main>
 </template>
 
@@ -58,4 +79,5 @@ header { position: sticky; top: 0; background: Canvas; padding: 8px 0; }
 button, input { font-size: 1.1rem; padding: 12px; }
 input, .channel { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; }
 .channel { text-align: left; }
+.row { display: flex; gap: 8px; align-items: end; }
 </style>

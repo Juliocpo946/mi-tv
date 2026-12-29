@@ -1,0 +1,44 @@
+package store
+
+import (
+	"database/sql"
+
+	_ "modernc.org/sqlite"
+)
+
+type Store struct{ db *sql.DB }
+
+func Open(path string) (*Store, error) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		return nil, err
+	}
+	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS favorites (id TEXT PRIMARY KEY)`)
+	return &Store{db}, err
+}
+
+func (s *Store) Set(id string, favorite bool) error {
+	q := `DELETE FROM favorites WHERE id = ?`
+	if favorite {
+		q = `INSERT OR IGNORE INTO favorites (id) VALUES (?)`
+	}
+	_, err := s.db.Exec(q, id)
+	return err
+}
+
+func (s *Store) List() ([]string, error) {
+	rows, err := s.db.Query(`SELECT id FROM favorites`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

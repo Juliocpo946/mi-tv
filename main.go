@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/url"
 	"strings"
+	"mi-tv/internal/store"
 
 	"mi-tv/internal/channels"
 )
@@ -178,6 +179,30 @@ func main() {
 	http.HandleFunc("POST /api/pause", func(w http.ResponseWriter, r *http.Request) {
 		send(w, "cycle", "pause")
 	})
+
+	db, err := store.Open("mi-tv.db")
+    if err != nil {
+    	log.Fatal(err)
+    }
+    
+    http.HandleFunc("GET /api/favorites", func(w http.ResponseWriter, r *http.Request) {
+    	ids, err := db.List()
+    	if err != nil {
+    		http.Error(w, err.Error(), 500)
+    		return
+    	}
+    	json.NewEncoder(w).Encode(ids)
+    })
+    
+    setFavorite := func(value bool) http.HandlerFunc {
+    	return func(w http.ResponseWriter, r *http.Request) {
+    		if err := db.Set(r.PathValue("id"), value); err != nil {
+    			http.Error(w, err.Error(), 500)
+    		}
+    	}
+    }
+    http.HandleFunc("PUT /api/favorites/{id}", setFavorite(true))
+    http.HandleFunc("DELETE /api/favorites/{id}", setFavorite(false))
 
 	log.Fatal(http.ListenAndServe(":8080", nil))
 }
