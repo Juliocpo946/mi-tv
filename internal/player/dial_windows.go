@@ -1,4 +1,4 @@
-package main
+package player
 
 import (
 	"net"
@@ -6,6 +6,6 @@ import (
 	"github.com/Microsoft/go-winio"
 )
 
-func dialMPV() (net.Conn, error) {
+func dial() (net.Conn, error) {
 	return winio.DialPipe(`\\.\pipe\mpv`, nil)
 }

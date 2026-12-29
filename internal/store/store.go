@@ -1,3 +1,4 @@
+// Package store guarda favoritos y el último canal.
 package store
 
 import (
@@ -13,7 +14,9 @@ func Open(path string) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS favorites (id TEXT PRIMARY KEY)`)
+	_, err = db.Exec(`
+		CREATE TABLE IF NOT EXISTS favorites (id TEXT PRIMARY KEY);
+		CREATE TABLE IF NOT EXISTS last (n INTEGER PRIMARY KEY, id TEXT);`)
 	return &Store{db}, err
 }
 
@@ -41,4 +44,15 @@ func (s *Store) List() ([]string, error) {
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+func (s *Store) SetLast(id string) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO last VALUES (1, ?)`, id)
+	return err
+}
+
+func (s *Store) Last() string {
+	id := ""
+	s.db.QueryRow(`SELECT id FROM last WHERE n = 1`).Scan(&id) // vacío si no hay
+	return id
 }
