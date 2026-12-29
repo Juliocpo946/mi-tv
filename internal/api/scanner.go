@@ -86,12 +86,13 @@ func (s *Server) scanOnce() {
 	})
 
 	total := 0
-	byCategory := map[string]int{}
+	bySource := map[string]int{}
 	for _, c := range s.list {
 		if !s.isDead(c.ID) {
 			total++
-			byCategory[c.Category]++
+			bySource[c.Source]++
 		}
 	}
-	log.Printf("revisión terminada: quedan %d de %d %v", total, len(s.list), byCategory)
+	log.Printf("revisión terminada: quedan %d de %d", total, len(s.list))
+	log.Printf("por plataforma: %v", bySource)
 }

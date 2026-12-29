@@ -10,22 +10,19 @@ import (
 )
 
 type Channel struct {
-	ID       string   `json:"id"`
-	Name     string   `json:"name"`
-	Source   string   `json:"source"`
-	Category string   `json:"category"`
-	Group    string   `json:"-"`
-	URLs     []string `json:"-"`
+	ID     string   `json:"id"`
+	Name   string   `json:"name"`
+	Source string   `json:"source"`
+	URLs   []string `json:"-"`
 }
 
 var (
-	tvgID      = regexp.MustCompile(`tvg-id="([^"]*)"`)
-	groupTitle = regexp.MustCompile(`group-title="([^"]*)"`)
-	extinf     = regexp.MustCompile(`^#EXTINF:-?\d+(?:\s+[\w-]+="[^"]*")*\s*,(.*)$`)
-	tags       = regexp.MustCompile(`\s*(\(\d+p\)|\[[^\]]*\])`)
-	quality    = regexp.MustCompile(`@(SD|HD|FHD)$`)
-	nonAlnum   = regexp.MustCompile(`[^a-z0-9]+`)
-	accents    = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n")
+	tvgID    = regexp.MustCompile(`tvg-id="([^"]*)"`)
+	extinf   = regexp.MustCompile(`^#EXTINF:-?\d+(?:\s+[\w-]+="[^"]*")*\s*,(.*)$`)
+	tags     = regexp.MustCompile(`\s*(\(\d+p\)|\[[^\]]*\])`)
+	quality  = regexp.MustCompile(`@(SD|HD|FHD)$`)
+	nonAlnum = regexp.MustCompile(`[^a-z0-9]+`)
+	accents  = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n")
 )
 
 // Nombres en minúsculas que quieras ocultar.
@@ -62,19 +59,16 @@ func Load(listURL string) ([]Channel, error) {
 
 	list := []Channel{}
 	index := map[string]int{}
-	name, id, group := "", "", ""
+	name, id := "", ""
 	sc := bufio.NewScanner(res.Body)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if m := extinf.FindStringSubmatch(line); m != nil {
-			name, id, group = "", "", ""
+			name, id = "", ""
 			if isBlocked(m[1]) {
 				continue
 			}
 			name = strings.TrimSpace(tags.ReplaceAllString(m[1], ""))
-			if g := groupTitle.FindStringSubmatch(line); g != nil {
-				group = g[1]
-			}
 			if t := tvgID.FindStringSubmatch(line); t != nil {
 				id = slug(quality.ReplaceAllString(t[1], ""))
 			}
@@ -91,7 +85,7 @@ func Load(listURL string) ([]Channel, error) {
 				list[i].URLs = append(list[i].URLs, line)
 			} else {
 				index[id] = len(list)
-				list = append(list, Channel{ID: id, Name: name, Group: group, URLs: []string{line}})
+				list = append(list, Channel{ID: id, Name: name, URLs: []string{line}})
 			}
 			name = ""
 		}

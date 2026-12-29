@@ -5,7 +5,10 @@ defineEmits(['play', 'toggle'])
 
 <template>
   <div v-for="c in channels" :key="c.id" class="row">
-    <button class="channel" @click="$emit('play', c)">{{ c.name }}</button>
+    <button class="channel" @click="$emit('play', c)">
+      {{ c.name }}
+      <small>{{ c.source }}</small>
+    </button>
     <button :aria-label="isFav(c) ? 'Quitar favorito' : 'Marcar favorito'" @click="$emit('toggle', c)">
       {{ isFav(c) ? '★' : '☆' }}
     </button>
@@ -16,4 +19,5 @@ defineEmits(['play', 'toggle'])
 .row { display: flex; gap: 8px; margin-top: 8px; }
 button { font-size: 1.1rem; padding: 12px; }
 .channel { flex: 1; text-align: left; }
+small { display: block; font-size: 0.8rem; opacity: 0.7; }
 </style>
