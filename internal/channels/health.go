@@ -10,31 +10,67 @@ import (
 	"time"
 )
 
-var checker = &http.Client{Timeout: 5 * time.Second}
-
 const (
-	limitedHost = "jmp2.uk"
-	pause       = time.Second // súbela si sigue saliendo 429
+	limitedHost  = "jmp2.uk"
+	pause        = time.Second // súbela si el servidor sigue limitando
+	checkTimeout = 5 * time.Second
+	maxAttempts  = 3
+	minRetry     = 10 * time.Second
+	maxRetry     = 2 * time.Minute
+	freezeWait   = 15 * time.Second
+	maxPlaylist  = 1 << 20
 )
+
+var checker = &http.Client{Timeout: checkTimeout}
 
 var (
-	paceMu sync.Mutex
-	next   time.Time
+	paceMu       sync.Mutex
+	next         time.Time
+	blockedUntil time.Time // nadie pide nada al host limitado antes de esta hora
 )
 
-// wait reparte turnos para no saturar el servidor.
+func latest(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// wait reparte turnos y respeta el bloqueo común.
 func wait(u string) {
 	if !strings.Contains(u, limitedHost) {
 		return
 	}
-	paceMu.Lock()
-	if now := time.Now(); next.Before(now) {
-		next = now
+	for {
+		paceMu.Lock()
+		turn := latest(latest(next, blockedUntil), time.Now())
+		next = turn.Add(pause)
+		paceMu.Unlock()
+		time.Sleep(time.Until(turn))
+
+		paceMu.Lock()
+		free := !time.Now().Before(blockedUntil)
+		paceMu.Unlock()
+		if free {
+			return
+		}
 	}
-	turn := next
-	next = next.Add(pause)
-	paceMu.Unlock()
-	time.Sleep(time.Until(turn))
+}
+
+// backOff frena a todos los trabajadores, no solo al que recibió el 429.
+func backOff(u string, d time.Duration) {
+	if !strings.Contains(u, limitedHost) {
+		time.Sleep(d)
+		return
+	}
+	paceMu.Lock()
+	defer paceMu.Unlock()
+	blockedUntil = latest(blockedUntil, time.Now().Add(d))
+}
+
+func retryDelay(header string) time.Duration {
+	seconds, _ := strconv.Atoi(header)
+	return min(max(time.Duration(seconds)*time.Second, minRetry), maxRetry)
 }
 
 // scanGet espera su turno y reintenta si el servidor responde 429.
@@ -42,22 +78,28 @@ func scanGet(u string) (*http.Response, error) {
 	for attempt := 1; ; attempt++ {
 		wait(u)
 		res, err := checker.Get(u)
-		if err != nil || res.StatusCode != http.StatusTooManyRequests || attempt == 3 {
+		if err != nil || res.StatusCode != http.StatusTooManyRequests {
 			return res, err
 		}
-		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		backOff(u, retryDelay(res.Header.Get("Retry-After")))
+		if attempt == maxAttempts {
+			return res, nil
+		}
 		res.Body.Close()
-		time.Sleep(time.Duration(min(max(seconds, 10), 120)) * time.Second)
 	}
 }
 
-// ok: un 429 no significa que el canal esté caído.
+// usable: un 429 no significa que el canal esté caído.
+func usable(status int) bool {
+	return status == http.StatusOK || status == http.StatusTooManyRequests
+}
+
 func ok(res *http.Response, err error) bool {
 	if err != nil {
 		return false
 	}
 	defer res.Body.Close()
-	return res.StatusCode == http.StatusOK || res.StatusCode == http.StatusTooManyRequests
+	return usable(res.StatusCode)
 }
 
 // Alive revisa sin esperar turno; se usa al reproducir.
@@ -67,24 +109,30 @@ func Alive(u string) bool { return ok(checker.Get(u)) }
 func ScanAlive(u string) bool { return ok(scanGet(u)) }
 
 // Works indica si el enlace responde y la transmisión avanza.
-func Works(u string) bool { return ScanAlive(u) && !frozen(u) }
+func Works(u string) bool {
+	body, base, status := readPlaylist(u)
+	return usable(status) && !frozen(u, body, base)
+}
 
-func readPlaylist(u string) (string, *url.URL) {
+// readPlaylist devuelve estado 0 si hubo un error de red.
+func readPlaylist(u string) (string, *url.URL, int) {
 	res, err := scanGet(u)
 	if err != nil {
-		return "", nil
+		return "", nil, 0
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if err != nil || res.StatusCode != http.StatusOK {
-		return "", nil
+	if res.StatusCode != http.StatusOK {
+		return "", nil, res.StatusCode
 	}
-	return string(body), res.Request.URL
+	body, err := io.ReadAll(io.LimitReader(res.Body, maxPlaylist))
+	if err != nil {
+		return "", nil, 0
+	}
+	return string(body), res.Request.URL, res.StatusCode
 }
 
 // frozen indica si la lista HLS no avanza.
-func frozen(u string) bool {
-	body, base := readPlaylist(u)
+func frozen(u, body string, base *url.URL) bool {
 	if strings.Contains(body, "#EXT-X-STREAM-INF") {
 		for _, line := range strings.Split(body, "\n") {
 			line = strings.TrimSpace(line)
@@ -93,7 +141,7 @@ func frozen(u string) bool {
 			}
 			if ref, err := base.Parse(line); err == nil {
 				u = ref.String()
-				body, _ = readPlaylist(u)
+				body, _, _ = readPlaylist(u)
 			}
 			break
 		}
@@ -104,7 +152,7 @@ func frozen(u string) bool {
 	if strings.Contains(body, "#EXT-X-ENDLIST") {
 		return true
 	}
-	time.Sleep(15 * time.Second)
-	later, _ := readPlaylist(u)
+	time.Sleep(freezeWait)
+	later, _, _ := readPlaylist(u)
 	return later == body
 }

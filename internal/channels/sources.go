@@ -13,10 +13,9 @@ func LoadAll(sources []Source) []Channel {
 	for _, src := range sources {
 		list, err := Load(src.URL)
 		if err != nil {
-			log.Printf("%s no cargó: %v", src.Name, err)
+			log.Printf("[CHANNELS] [ERROR] %s no cargó: %v", src.Name, err)
 			continue
 		}
-		log.Printf("%s: %d canales", src.Name, len(list))
 
 		for _, c := range list {
 			i, ok := byID[c.ID]

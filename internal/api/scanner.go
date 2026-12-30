@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"mi-tv/internal/channels"
+	"mi-tv/internal/store"
 )
 
 const (
-	quickWorkers = 20
-	deepWorkers  = 30
+	quickWorkers  = 20
+	deepWorkers   = 30
+	checkInterval = 6 * time.Hour
 )
 
 // Categorías que no quieres ver.
@@ -25,7 +27,7 @@ func isHidden(c channels.Channel) bool {
 
 func (s *Server) deactivate(id string) {
 	if err := s.db.Deactivate(id); err != nil {
-		log.Println(err)
+		log.Printf("[STORE] [ERROR] no se desactivó %s: %v", id, err)
 	}
 }
 
@@ -48,19 +50,26 @@ func parallel(list []channels.Channel, workers int, work func(channels.Channel))
 	wg.Wait()
 }
 
-// Scan revisa todos los canales y repite cada 6 horas.
+// Scan revisa canales y guía una vez al día, aunque reinicies el servidor.
 func (s *Server) Scan() {
 	for {
-		s.scanOnce()
-		time.Sleep(6 * time.Hour)
+		day := time.Now().Format(time.DateOnly)
+		if s.db.RunDay(store.ScanRun) != day && s.scanOnce() {
+			if err := s.db.SetRunDay(store.ScanRun, day); err != nil {
+				log.Printf("[STORE] [ERROR] no se guardó la revisión: %v", err)
+			}
+		}
+		s.updateGuide()
+		time.Sleep(checkInterval)
 	}
 }
 
-func (s *Server) scanOnce() {
+// scanOnce indica si la revisión terminó.
+func (s *Server) scanOnce() bool {
 	saved, err := s.db.Channels()
 	if err != nil {
-		log.Println(err)
-		return
+		log.Printf("[STORE] [ERROR] no se leyeron los canales: %v", err)
+		return false
 	}
 	// La lista se descarga en cada revisión para detectar cambios.
 	merged := channels.Merge(channels.LoadAll(s.sources), saved)
@@ -90,25 +99,22 @@ func (s *Server) scanOnce() {
 	})
 
 	if len(alive) == 0 {
-		log.Println("ningún canal responde; revisa tu conexión")
-		return
+		log.Println("[SCANNER] [ERROR] ningún canal responde; revisa tu conexión")
+		return false
 	}
 	for _, c := range down {
 		s.deactivate(c.ID)
 	}
-	log.Printf("fase 1: %d de %d responden", len(alive), len(list))
 
 	parallel(alive, deepWorkers, func(c channels.Channel) {
 		if !slices.ContainsFunc(c.URLs, channels.Works) {
-			log.Printf("descartado en fase 2: %s (%s)", c.Name, c.Source)
 			s.deactivate(c.ID)
 		} else if err := s.db.Save(c); err != nil {
-			log.Println(err)
+			log.Printf("[STORE] [ERROR] no se guardó %s: %v", c.Name, err)
 		}
 	})
 	if err := s.db.AssignNumbers(); err != nil {
-		log.Println("no se pudo numerar:", err)
+		log.Printf("[STORE] [ERROR] no se pudo numerar: %v", err)
 	}
-	s.updateGuide()
-	log.Println("revisión terminada")
+	return true
 }

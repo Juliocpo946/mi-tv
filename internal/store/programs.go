@@ -2,6 +2,12 @@ package store
 
 import "time"
 
+// Tareas que se ejecutan una vez al día.
+const (
+	GuideRun = 1
+	ScanRun  = 2
+)
+
 type Program struct {
 	ChannelID   string    `json:"-"`
 	Start       time.Time `json:"start"`
@@ -19,14 +25,15 @@ func (s *Store) EnsureGuide() error {
 	return err
 }
 
-func (s *Store) GuideDay() string {
+// RunDay devuelve el último día en que terminó la tarea.
+func (s *Store) RunDay(run int) string {
 	day := ""
-	s.db.QueryRow(`SELECT day FROM guide_run WHERE n = 1`).Scan(&day) // vacío si no hay
+	s.db.QueryRow(`SELECT day FROM guide_run WHERE n = ?`, run).Scan(&day) // vacío si no hay
 	return day
 }
 
-func (s *Store) SetGuideDay(day string) error {
-	_, err := s.db.Exec(`INSERT OR REPLACE INTO guide_run VALUES (1, ?)`, day)
+func (s *Store) SetRunDay(run int, day string) error {
+	_, err := s.db.Exec(`INSERT OR REPLACE INTO guide_run VALUES (?, ?)`, run, day)
 	return err
 }
 

@@ -12,7 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"mi-tv/internal/channels"
 	"mi-tv/internal/store"
+)
+
+const (
+	guideTimeout = 2 * time.Minute
+	guideDays    = 2
+	guideTime    = "20060102150405 -0700"
 )
 
 var guideURLs = []string{
@@ -22,6 +29,7 @@ var guideURLs = []string{
 }
 
 var (
+	plutoID  = regexp.MustCompile(`/plu-([0-9a-f]{24})`)
 	extra    = regexp.MustCompile(`\([^)]*\)|^canal[ .]|\.mx$`)
 	symbols  = regexp.MustCompile(`[^a-z0-9]+`)
 	noAccent = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ñ", "n")
@@ -31,6 +39,25 @@ var (
 func nameKey(name string) string {
 	name = extra.ReplaceAllString(strings.ToLower(name), "")
 	return symbols.ReplaceAllString(noAccent.Replace(name), "")
+}
+
+// guideKeys relaciona ids y nombres de la guía con nuestros canales activos.
+func guideKeys(list []channels.Channel) (byID, byName map[string]string) {
+	byID, byName = map[string]string{}, map[string]string{}
+	for _, c := range list {
+		if !c.Active {
+			continue
+		}
+		byID[c.ID] = c.ID
+		byName[nameKey(c.Name)] = c.ID
+		// El enlace conserva el id de Pluto aunque el canal se haya unido con otro.
+		for _, u := range c.URLs {
+			if m := plutoID.FindStringSubmatch(u); m != nil {
+				byID[m[1]] = c.ID
+			}
+		}
+	}
+	return byID, byName
 }
 
 type xmlChannel struct {
@@ -48,7 +75,7 @@ type xmlProgram struct {
 
 // readGuide descarga una guía y junta los programas por canal nuestro.
 func readGuide(url string, byID, byName map[string]string, from, to time.Time) (map[string][]store.Program, error) {
-	client := &http.Client{Timeout: 2 * time.Minute}
+	client := &http.Client{Timeout: guideTimeout}
 	res, err := client.Get(url)
 	if err != nil {
 		return nil, err
@@ -107,8 +134,8 @@ func readGuide(url string, byID, byName map[string]string, from, to time.Time) (
 			if !ok || (source[id] != "" && source[id] != p.Channel) {
 				continue
 			}
-			start, err1 := time.Parse("20060102150405 -0700", p.Start)
-			stop, err2 := time.Parse("20060102150405 -0700", p.Stop)
+			start, err1 := time.Parse(guideTime, p.Start)
+			stop, err2 := time.Parse(guideTime, p.Stop)
 			if err1 != nil || err2 != nil || !stop.After(from) || !start.Before(to) {
 				continue
 			}
@@ -121,18 +148,11 @@ func readGuide(url string, byID, byName map[string]string, from, to time.Time) (
 // updateGuide trae hoy y mañana, una sola vez al día.
 func (s *Server) updateGuide() {
 	now := time.Now()
-	day := now.Format("2006-01-02")
-	if s.db.GuideDay() == day {
+	day := now.Format(time.DateOnly)
+	if s.db.RunDay(store.GuideRun) == day {
 		return
 	}
-	list := s.all()
-	byID, byName := map[string]string{}, map[string]string{}
-	for _, c := range list {
-		if c.Active {
-			byID[c.ID] = c.ID
-			byName[nameKey(c.Name)] = c.ID
-		}
-	}
+	byID, byName := guideKeys(s.all())
 	if len(byID) == 0 {
 		return
 	}
@@ -141,9 +161,9 @@ func (s *Server) updateGuide() {
 	done := map[string]bool{}
 	complete := true
 	for _, url := range guideURLs {
-		guide, err := readGuide(url, byID, byName, today, today.AddDate(0, 0, 2))
+		guide, err := readGuide(url, byID, byName, today, today.AddDate(0, 0, guideDays))
 		if err != nil {
-			log.Println("guía:", url, err)
+			log.Printf("[GUIDE] [ERROR] %s: %v", url, err)
 			complete = false
 			continue
 		}
@@ -152,7 +172,7 @@ func (s *Server) updateGuide() {
 				continue
 			}
 			if err := s.db.SavePrograms(id, programs); err != nil {
-				log.Println(err)
+				log.Printf("[GUIDE] [ERROR] no se guardó %s: %v", id, err)
 				complete = false
 				continue
 			}
@@ -160,12 +180,11 @@ func (s *Server) updateGuide() {
 		}
 	}
 	if err := s.db.DeleteProgramsBefore(today); err != nil {
-		log.Println(err)
+		log.Printf("[GUIDE] [ERROR] no se borró la guía vieja: %v", err)
 	}
-	log.Printf("guía: %d de %d canales con programación", len(done), len(byID))
 	if complete {
-		if err := s.db.SetGuideDay(day); err != nil {
-			log.Println(err)
+		if err := s.db.SetRunDay(store.GuideRun, day); err != nil {
+			log.Printf("[GUIDE] [ERROR] no se guardó la fecha: %v", err)
 		}
 	}
 }
