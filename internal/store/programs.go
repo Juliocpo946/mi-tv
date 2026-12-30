@@ -4,8 +4,9 @@ import "time"
 
 // Tareas que se ejecutan una vez al día.
 const (
-	GuideRun = 1
-	ScanRun  = 2
+	GuideRun  = 1
+	ScanRun   = 2
+	ScanStart = 3 // inicio de una revisión sin terminar
 )
 
 type Program struct {

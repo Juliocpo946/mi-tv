@@ -145,28 +145,30 @@ func readGuide(url string, byID, byName map[string]string, from, to time.Time) (
 	}
 }
 
-// updateGuide trae hoy y mañana, una sola vez al día.
-func (s *Server) updateGuide() {
+// updateGuide trae hoy y mañana una vez al día. Devuelve false si hay que reintentar.
+func (s *Server) updateGuide() bool {
 	now := time.Now()
 	day := now.Format(time.DateOnly)
 	if s.db.RunDay(store.GuideRun) == day {
-		return
+		return true
 	}
 	byID, byName := guideKeys(s.all())
 	if len(byID) == 0 {
-		return
+		return true
 	}
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 
 	done := map[string]bool{}
 	complete := true
 	for _, url := range guideURLs {
+		log.Printf("[GUIDE] [INFO] descargando %s", url)
 		guide, err := readGuide(url, byID, byName, today, today.AddDate(0, 0, guideDays))
 		if err != nil {
 			log.Printf("[GUIDE] [ERROR] %s: %v", url, err)
 			complete = false
 			continue
 		}
+		log.Printf("[GUIDE] [INFO] %d canales encontrados", len(guide))
 		for id, programs := range guide {
 			if done[id] {
 				continue
@@ -182,11 +184,13 @@ func (s *Server) updateGuide() {
 	if err := s.db.DeleteProgramsBefore(today); err != nil {
 		log.Printf("[GUIDE] [ERROR] no se borró la guía vieja: %v", err)
 	}
+	log.Printf("[GUIDE] [INFO] %d canales con programación", len(done))
 	if complete {
 		if err := s.db.SetRunDay(store.GuideRun, day); err != nil {
 			log.Printf("[GUIDE] [ERROR] no se guardó la fecha: %v", err)
 		}
 	}
+	return complete
 }
 
 func (s *Server) programs(w http.ResponseWriter, r *http.Request) {

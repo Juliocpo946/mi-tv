@@ -11,6 +11,11 @@ import (
 	"mi-tv/internal/player"
 )
 
+const (
+	watchPause   = 2 * time.Second
+	offlinePause = 15 * time.Second
+)
+
 var errUnavailable = errors.New("canal no disponible")
 
 func indexOf(list []channels.Channel, id string) int {
@@ -21,7 +26,7 @@ func indexOf(list []channels.Channel, id string) int {
 func (s *Server) all() []channels.Channel {
 	list, err := s.db.Channels()
 	if err != nil {
-		log.Println(err)
+		log.Printf("[STORE] [ERROR] no se leyeron los canales: %v", err)
 	}
 	return list
 }
@@ -31,14 +36,15 @@ func (s *Server) play(c channels.Channel) error {
 	s.current = c.ID // así "Siguiente" no se atora en un canal caído
 	for _, u := range c.URLs {
 		if !channels.Alive(u) {
-			log.Printf("enlace caído: %s %s", c.Name, u)
+			log.Printf("[PLAYER] [WARN] enlace caído: %s %s", c.Name, u)
 			continue
 		}
 		if err := player.Load(u, c.Name); err != nil {
 			return err
 		}
+		log.Printf("[PLAYER] [INFO] reproduciendo %d %s", c.Number, c.Name)
 		if err := s.db.SetLast(c.ID); err != nil {
-			log.Println(err)
+			log.Printf("[STORE] [ERROR] no se guardó el último canal: %v", err)
 		}
 		return nil
 	}
@@ -53,28 +59,35 @@ func (s *Server) respond(w http.ResponseWriter, c channels.Channel) {
 	writeJSON(w, c)
 }
 
-// Restore reproduce el último canal visto.
-func (s *Server) Restore() {
+// Restore reproduce el último canal visto. Devuelve false si falta internet.
+func (s *Server) Restore() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	list := s.all()
-	if i := indexOf(list, s.db.Last()); i >= 0 {
-		if err := s.play(list[i]); err != nil {
-			log.Println("no se pudo restaurar el canal:", err)
-		}
+	i := indexOf(list, s.db.Last())
+	if i < 0 || !list[i].Active {
+		return true
 	}
+	if err := s.play(list[i]); err != nil {
+		log.Printf("[PLAYER] [ERROR] no se pudo restaurar el canal: %v", err)
+		return channels.Online(s.sources)
+	}
+	return true
 }
 
 // Watch restaura el último canal cada vez que mpv se abre.
 func (s *Server) Watch() {
-	connected := false
+	restored := false
 	for {
-		running := player.Running()
-		if running && !connected {
-			s.Restore()
+		pause := watchPause
+		if !player.Running() {
+			restored = false
+		} else if !restored {
+			if restored = s.Restore(); !restored {
+				pause = offlinePause
+			}
 		}
-		connected = running
-		time.Sleep(2 * time.Second)
+		time.Sleep(pause)
 	}
 }
 

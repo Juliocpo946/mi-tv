@@ -2,6 +2,7 @@ package channels
 
 import (
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -63,6 +64,7 @@ func backOff(u string, d time.Duration) {
 		time.Sleep(d)
 		return
 	}
+	log.Printf("[HEALTH] [WARN] 429 en %s: pausa de %s", limitedHost, d)
 	paceMu.Lock()
 	defer paceMu.Unlock()
 	blockedUntil = latest(blockedUntil, time.Now().Add(d))
@@ -105,8 +107,17 @@ func ok(res *http.Response, err error) bool {
 // Alive revisa sin esperar turno; se usa al reproducir.
 func Alive(u string) bool { return ok(checker.Get(u)) }
 
-// ScanAlive revisa respetando el límite; se usa en el escaneo.
-func ScanAlive(u string) bool { return ok(scanGet(u)) }
+// Online indica si responde al menos una de las fuentes.
+func Online(sources []Source) bool {
+	for _, s := range sources {
+		res, err := checker.Head(s.URL)
+		if err == nil {
+			res.Body.Close()
+			return true
+		}
+	}
+	return false
+}
 
 // Works indica si el enlace responde y la transmisión avanza.
 func Works(u string) bool {

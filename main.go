@@ -43,5 +43,6 @@ func main() {
 	go server.Watch()
 	go server.Scan()
 
+	log.Printf("[HTTP] [INFO] servidor en %s", address)
 	log.Fatalf("[HTTP] [ERROR] %v", http.ListenAndServe(address, server.Routes()))
 }

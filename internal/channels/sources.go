@@ -1,21 +1,44 @@
 package channels
 
-import "log"
+import (
+	"log"
+	"time"
+)
+
+const (
+	loadAttempts = 3
+	loadPause    = 5 * time.Second
+)
 
 type Source struct{ Name, URL string }
 
-// LoadAll junta las fuentes. El orden define la prioridad.
-func LoadAll(sources []Source) []Channel {
+func loadWithRetry(src Source) ([]Channel, error) {
+	for attempt := 1; ; attempt++ {
+		list, err := Load(src.URL)
+		if err == nil || attempt == loadAttempts {
+			return list, err
+		}
+		log.Printf("[CHANNELS] [WARN] %s: intento %d falló: %v", src.Name, attempt, err)
+		time.Sleep(time.Duration(attempt) * loadPause)
+	}
+}
+
+// LoadAll junta las fuentes; el orden define la prioridad.
+// El segundo valor es false si alguna no cargó.
+func LoadAll(sources []Source) ([]Channel, bool) {
 	all := []Channel{}
 	byID := map[string]int{}
 	byName := map[string]int{}
+	complete := true
 
 	for _, src := range sources {
-		list, err := Load(src.URL)
+		list, err := loadWithRetry(src)
 		if err != nil {
 			log.Printf("[CHANNELS] [ERROR] %s no cargó: %v", src.Name, err)
+			complete = false
 			continue
 		}
+		log.Printf("[CHANNELS] [INFO] %s: %d canales", src.Name, len(list))
 
 		for _, c := range list {
 			i, ok := byID[c.ID]
@@ -32,5 +55,5 @@ func LoadAll(sources []Source) []Channel {
 			all = append(all, c)
 		}
 	}
-	return all
+	return all, complete
 }

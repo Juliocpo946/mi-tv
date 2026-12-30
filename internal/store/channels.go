@@ -41,8 +41,8 @@ func (s *Store) Deactivate(id string) error {
 
 // Channels devuelve todos los canales, ordenados por número.
 func (s *Store) Channels() ([]channels.Channel, error) {
-	rows, err := s.db.Query(`SELECT id, COALESCE(num, 0), name, source, logo, categories, quality, urls, active
-		FROM channels ORDER BY num IS NULL, num, name COLLATE NOCASE`)
+	rows, err := s.db.Query(`SELECT id, COALESCE(num, 0), name, source, logo, categories, quality, urls, active,
+		COALESCE(checked_at, '') FROM channels ORDER BY num IS NULL, num, name COLLATE NOCASE`)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +51,7 @@ func (s *Store) Channels() ([]channels.Channel, error) {
 	for rows.Next() {
 		var c channels.Channel
 		var categories, urls string
-		if err := rows.Scan(&c.ID, &c.Number, &c.Name, &c.Source, &c.Logo, &categories, &c.Quality, &urls, &c.Active); err != nil {
+		if err := rows.Scan(&c.ID, &c.Number, &c.Name, &c.Source, &c.Logo, &categories, &c.Quality, &urls, &c.Active, &c.CheckedAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(categories), &c.Categories); err != nil {

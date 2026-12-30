@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -19,6 +20,7 @@ type Channel struct {
 	Quality    string   `json:"quality"`
 	URLs       []string `json:"-"`
 	Active     bool     `json:"-"`
+	CheckedAt  string   `json:"-"`
 }
 
 var (
@@ -31,20 +33,43 @@ var (
 	accents    = strings.NewReplacer("á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n")
 )
 
-// Nombres en minúsculas que quieras ocultar.
-var blocked = []string{"el chavo tv"}
+// Canales que quieres ocultar, por nombre.
+var blockedNames = []string{
+	"El Chavo TV", "Bromas Gags - Just for Laughs", "Daria", "La Familia del Barrio",
+	"Baby Shark TV", "Dora La Exploradora", "PAW Patrol Patrulla de Cachorros",
+	"Pluto TV Junior", "Pluto TV Kids", "El Reino Infantil",
+}
 
-func isBlocked(raw string) bool {
-	name := strings.ToLower(raw)
-	if strings.Contains(name, "[geo-blocked]") {
-		return true
-	}
-	for _, b := range blocked {
-		if name == b || strings.HasPrefix(name, b+" ") {
+// Categorías que quieres ocultar por completo.
+var hiddenCategories = []string{
+	"Religious", "South Park", "Novelas", "Anime & Gaming", "Education",
+	"Legislative", "Zona Paranormal", "Weather", "Estilo de Vida",
+	"Reality", "Travel", "Family", "Culture",
+}
+
+// En estas categorías solo se muestran los canales listados.
+var allowedByCategory = map[string][]string{
+	"Curiosidad": {
+		"Misterios Medicos", "Monstruos de Rio", "Pluto TV Documentales",
+		"Pluto TV Historia", "Pluto TV Naturaleza",
+	},
+	"Retro":   {"Popeye"},
+	"Comedia": {"Mr. Bean Animated"},
+}
+
+// Hidden indica si el canal está bloqueado por nombre o categoría.
+func Hidden(c Channel) bool {
+	name := slug(c.Name)
+	blocked := slices.ContainsFunc(blockedNames, func(b string) bool {
+		return strings.HasPrefix(name+"-", slug(b)+"-")
+	})
+	return blocked || slices.ContainsFunc(c.Categories, func(category string) bool {
+		if slices.Contains(hiddenCategories, category) {
 			return true
 		}
-	}
-	return false
+		allowed, limited := allowedByCategory[category]
+		return limited && !slices.ContainsFunc(allowed, func(a string) bool { return slug(a) == name })
+	})
 }
 
 func slug(s string) string {
@@ -97,7 +122,7 @@ func Load(listURL string) ([]Channel, error) {
 		line := strings.TrimSpace(sc.Text())
 		if m := extinf.FindStringSubmatch(line); m != nil {
 			current = Channel{}
-			if !isBlocked(m[1]) {
+			if !strings.Contains(strings.ToLower(m[1]), "[geo-blocked]") {
 				current = parse(line, m[1])
 			}
 		} else if current.Name != "" && strings.HasPrefix(line, "http") {
