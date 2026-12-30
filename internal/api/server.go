@@ -34,6 +34,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/next", s.step(1))
 	mux.HandleFunc("POST /api/prev", s.step(-1))
 	mux.HandleFunc("POST /api/pause", s.pause)
+	mux.HandleFunc("POST /api/key/{key}", s.pressKey)
 	mux.HandleFunc("GET /api/favorites", s.favorites)
 	mux.HandleFunc("PUT /api/favorites/{id}", s.setFavorite(true))
 	mux.HandleFunc("DELETE /api/favorites/{id}", s.setFavorite(false))

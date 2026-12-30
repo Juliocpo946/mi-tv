@@ -2,6 +2,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 
 const API = '/api'
 const REFRESH_MS = 30_000
+const KEY_REFRESH_MS = 3_000
 
 export function useTV() {
   const channels = ref([])
@@ -10,16 +11,26 @@ export function useTV() {
   const programs = ref([])
   const now = ref(Date.now())
   const search = ref('')
+  const filter = ref('all')
   const error = ref('')
   let timer
+  let keyTimer
 
   const isFav = c => favorites.value.includes(c.id)
 
+  const categories = computed(() =>
+    [...new Set(channels.value.flatMap(c => c.categories))].sort())
+
   const visible = computed(() => {
-    const text = search.value.toLowerCase()
-    return channels.value
-      .filter(c => c.name.toLowerCase().includes(text))
-      .sort((a, b) => isFav(b) - isFav(a))
+    const text = search.value.trim().toLowerCase()
+    return channels.value.filter(c => {
+      const matchesText =
+        c.name.toLowerCase().includes(text) || String(c.number).startsWith(text)
+      const matchesFilter =
+        filter.value === 'all' ||
+        (filter.value === 'favorites' ? isFav(c) : c.categories.includes(filter.value))
+      return matchesText && matchesFilter
+    })
   })
 
   async function request(path, method = 'GET') {
@@ -52,6 +63,7 @@ export function useTV() {
   async function refresh() {
     now.value = Date.now()
     await load('/current', current)
+    await load('/favorites', favorites)
     await loadPrograms()
   }
 
@@ -71,6 +83,13 @@ export function useTV() {
 
   const pause = () => request('/pause', 'POST')
 
+  async function press(key) {
+    await request(`/key/${key}`, 'POST')
+    // El botón pudo cambiar de canal en la tele.
+    clearTimeout(keyTimer)
+    keyTimer = setTimeout(refresh, KEY_REFRESH_MS)
+  }
+
   async function toggle(c) {
     const wasFav = isFav(c)
     if (!(await request(`/favorites/${c.id}`, wasFav ? 'DELETE' : 'PUT'))) return
@@ -87,12 +106,17 @@ export function useTV() {
 
   onMounted(async () => {
     await load('/channels', channels)
-    await load('/favorites', favorites)
     await refresh()
     timer = setInterval(refresh, REFRESH_MS)
   })
 
-  onUnmounted(() => clearInterval(timer))
+  onUnmounted(() => {
+    clearInterval(timer)
+    clearTimeout(keyTimer)
+  })
 
-  return { current, programs, now, search, error, visible, isFav, play, step, pause, toggle }
+  return {
+    current, programs, now, search, filter, categories, error, visible,
+    isFav, play, step, pause, press, toggle,
+  }
 }

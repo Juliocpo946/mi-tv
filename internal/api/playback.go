@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"slices"
@@ -34,12 +35,15 @@ func (s *Server) all() []channels.Channel {
 // play se llama siempre con mu bloqueado.
 func (s *Server) play(c channels.Channel) error {
 	s.current = c.ID // así "Siguiente" no se atora en un canal caído
+	// El aviso sale antes de revisar el enlace; el canal anterior sigue mientras tanto.
+	player.Loading(fmt.Sprintf("Cargando %d · %s", c.Number, c.Name))
 	for _, u := range c.URLs {
 		if !channels.Alive(u) {
 			log.Printf("[PLAYER] [WARN] enlace caído: %s %s", c.Name, u)
 			continue
 		}
 		if err := player.Load(u, c.Name); err != nil {
+			player.Loading("")
 			return err
 		}
 		log.Printf("[PLAYER] [INFO] reproduciendo %d %s", c.Number, c.Name)
@@ -48,6 +52,7 @@ func (s *Server) play(c channels.Channel) error {
 		}
 		return nil
 	}
+	player.Loading("")
 	return errUnavailable
 }
 
@@ -119,6 +124,11 @@ func (s *Server) playByID(w http.ResponseWriter, r *http.Request) {
 	i := indexOf(list, r.PathValue("id"))
 	if i < 0 {
 		http.NotFound(w, r)
+		return
+	}
+	// Si ya se está viendo, no se vuelve a cargar.
+	if list[i].ID == s.current && player.Playing() {
+		writeJSON(w, list[i])
 		return
 	}
 	s.respond(w, list[i])
